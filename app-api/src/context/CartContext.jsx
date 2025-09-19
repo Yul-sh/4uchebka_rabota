@@ -1,70 +1,168 @@
-import { createContext, useContext, useState } from 'react'
+import React, { createContext, useContext, useState, useEffect } from 'react';
+import { useAuth } from './AuthContext';
+import { useNotification } from './NotificationContext';
 
-const CartContext = createContext()
+const CartContext = createContext();
 
 export const useCart = () => {
-  const context = useContext(CartContext)
+  const context = useContext(CartContext);
   if (!context) {
-    throw new Error('useCart must be used within a CartProvider')
+    throw new Error('useCart must be used within a CartProvider');
   }
-  return context
-}
+  return context;
+};
 
 export const CartProvider = ({ children }) => {
-  const [cart, setCart] = useState([])
+  const [cartItems, setCartItems] = useState([]);
+  const [cartLoading, setCartLoading] = useState(true);
+  const { user } = useAuth();
+  const { showNotification } = useNotification();
 
-  const addToCart = (service) => {
-    setCart(prevCart => {
-      const existingItem = prevCart.find(item => item.service_id === service.service_id)
-      if (existingItem) {
-        return prevCart.map(item =>
-          item.service_id === service.service_id
-            ? { ...item, quantity: item.quantity + 1 }
-            : item
-        )
-      }
-      return [...prevCart, { ...service, quantity: 1 }]
-    })
-  }
-
-  const removeFromCart = (serviceId) => {
-    setCart(prevCart => prevCart.filter(item => item.service_id !== serviceId))
-  }
-
-  const updateQuantity = (serviceId, quantity) => {
-    if (quantity === 0) {
-      removeFromCart(serviceId)
-      return
+  useEffect(() => {
+    if (user) {
+      fetchCart();
+    } else {
+      setCartItems([]);
+      setCartLoading(false);
     }
-    setCart(prevCart =>
-      prevCart.map(item =>
-        item.service_id === serviceId
-          ? { ...item, quantity }
-          : item
-      )
-    )
-  }
+  }, [user]);
 
-  const clearCart = () => {
-    setCart([])
-  }
+  const fetchCart = async () => {
+    if (!user) return;
 
-  const getTotalAmount = () => {
-    return cart.reduce((total, item) => total + (item.price * item.quantity), 0)
-  }
+    try {
+      const response = await fetch(`http://localhost:8888/api/cart?user_id=${user.id}`);
+      const data = await response.json();
+      
+      if (data.success) {
+        setCartItems(data.data);
+      } else {
+        showNotification(data.message, 'error');
+      }
+    } catch (error) {
+      showNotification('Ошибка при загрузке корзины', 'error');
+    } finally {
+      setCartLoading(false);
+    }
+  };
+
+  const addToCart = async (serviceId, serviceName) => {
+    if (!user) {
+      showNotification('Для добавления в корзину необходимо авторизоваться', 'warning');
+      return false;
+    }
+
+    try {
+      const response = await fetch('http://localhost:8888/api/cart', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: user.id, service_id: serviceId })
+      });
+
+      const data = await response.json();
+      
+      if (data.success) {
+        showNotification(`"${serviceName}" добавлен в корзину`, 'success');
+        await fetchCart();
+        return true;
+      } else {
+        showNotification(data.message, 'error');
+        return false;
+      }
+    } catch (error) {
+      showNotification('Ошибка при добавлении в корзину', 'error');
+      return false;
+    }
+  };
+
+  const removeFromCart = async (serviceId, serviceName) => {
+    try {
+      const response = await fetch('http://localhost:8888/api/cart', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: user.id, service_id: serviceId })
+      });
+
+      const data = await response.json();
+      
+      if (data.success) {
+        showNotification(`"${serviceName}" удален из корзины`, 'success');
+        await fetchCart();
+        return true;
+      } else {
+        showNotification(data.message, 'error');
+        return false;
+      }
+    } catch (error) {
+      showNotification('Ошибка при удалении из корзины', 'error');
+      return false;
+    }
+  };
+
+  const updateQuantity = async (serviceId, newQuantity) => {
+    if (newQuantity < 1) return false;
+
+    try {
+      const response = await fetch('http://localhost:8888/api/cart', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          user_id: user.id, 
+          service_id: serviceId, 
+          quantity: newQuantity 
+        })
+      });
+
+      const data = await response.json();
+      
+      if (data.success) {
+        await fetchCart();
+        return true;
+      } else {
+        showNotification(data.message, 'error');
+        return false;
+      }
+    } catch (error) {
+      showNotification('Ошибка при обновлении количества', 'error');
+      return false;
+    }
+  };
+
+  const clearCart = async () => {
+    if (!user) return;
+
+    try {
+      for (const item of cartItems) {
+        await removeFromCart(item.service_id, item.service_name);
+      }
+    } catch (error) {
+      showNotification('Ошибка при очистке корзины', 'error');
+    }
+  };
+
+  const getCartTotal = () => {
+    return cartItems.reduce((total, item) => total + (item.price * item.quantity), 0);
+  };
+
+  const getCartItemsCount = () => {
+    return cartItems.reduce((count, item) => count + item.quantity, 0);
+  };
 
   const value = {
-    cart,
+    cartItems,
+    cartLoading,
     addToCart,
     removeFromCart,
     updateQuantity,
     clearCart,
-    getTotalAmount
-  }
+    getCartTotal,
+    getCartItemsCount,
+    refreshCart: fetchCart
+  };
 
   return (
     <CartContext.Provider value={value}>
       {children}
     </CartContext.Provider>
-  )
-}
+  );
+};

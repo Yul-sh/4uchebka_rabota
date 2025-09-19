@@ -1,57 +1,70 @@
-import { useState, useEffect } from 'react'
+import React, { useState, useEffect } from 'react';
+import { useNotification } from '../context/NotificationContext';
+import { useAuth } from '../context/AuthContext';
 
 const Roles = () => {
-  const [roles, setRoles] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [roles, setRoles] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const { showNotification } = useNotification();
+  const { user } = useAuth();
 
   useEffect(() => {
-    fetchRoles()
-  }, [])
+    if (user && user.role_name === 'администратор') {
+      fetchRoles();
+    } else {
+      showNotification('Доступ запрещен. Только для администраторов', 'error');
+      setLoading(false);
+    }
+  }, [user]);
 
   const fetchRoles = async () => {
     try {
-      setLoading(true)
-      setError('')
-      const response = await fetch('http://localhost:8888/api/roles')
+      const response = await fetch('http://localhost:8888/api/roles');
+      const data = await response.json();
       
-      if (!response.ok) {
-        throw new Error('Ошибка загрузки ролей')
+      if (data.success) {
+        setRoles(data.data);
+      } else {
+        showNotification(data.message, 'error');
       }
-      
-      const data = await response.json()
-      setRoles(data)
-    } catch (err) {
-      setError(err.message)
+    } catch (error) {
+      showNotification('Ошибка при загрузке ролей', 'error');
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
+  };
+
+  if (loading) return <div className="loading">Загрузка...</div>;
+
+  if (!user || user.role_name !== 'администратор') {
+    return (
+      <div className="access-denied">
+        <h2>Доступ запрещен</h2>
+        <p>Эта страница доступна только администраторам</p>
+      </div>
+    );
   }
 
-  if (loading) return <div className="loading">Загрузка ролей...</div>
-  if (error) return <div className="error">Ошибка: {error}</div>
-
   return (
-    <div className="table-container">
-      <h2>Роли</h2>
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Название роли</th>
-          </tr>
-        </thead>
-        <tbody>
-          {roles.map(role => (
-            <tr key={role.role_id}>
-              <td>{role.role_id}</td>
-              <td>{role.role_name}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
-}
+    <div className="roles-container">
+      <h2>Управление ролями</h2>
+      
+      <div className="roles-list">
+        {roles.map(role => (
+          <div key={role.id} className="role-card">
+            <h3>{role.name}</h3>
+            <p>ID: {role.id}</p>
+          </div>
+        ))}
+      </div>
 
-export default Roles
+      {roles.length === 0 && (
+        <div className="empty-list">
+          <p>Роли не найдены</p>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default Roles;

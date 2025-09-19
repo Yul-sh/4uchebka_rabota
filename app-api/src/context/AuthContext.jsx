@@ -1,79 +1,43 @@
-import { createContext, useContext, useState } from 'react'
+import React, { createContext, useContext, useState, useEffect } from 'react';
 
-const AuthContext = createContext()
+const AuthContext = createContext();
 
 export const useAuth = () => {
-  const context = useContext(AuthContext)
+  const context = useContext(AuthContext);
   if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider')
+    throw new Error('useAuth must be used within an AuthProvider');
   }
-  return context
-}
+  return context;
+};
 
 export const AuthProvider = ({ children }) => {
-  const [isLoggedIn, setIsLoggedIn] = useState(false)
-  const [currentUser, setCurrentUser] = useState(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
 
-  const login = async (email, password) => {
-    setLoading(true)
-    setError('')
-    try {
-      const response = await fetch('http://localhost:8888/api/login', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ email, password })
-      })
-
-      const contentType = response.headers.get('content-type');
-      if (!contentType || !contentType.includes('application/json')) {
-        const text = await response.text();
-        console.error('Сервер вернул не JSON:', text.substring(0, 100));
-        throw new Error('Сервер недоступен или вернул некорректный ответ');
-      }
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Ошибка авторизации');
-      }
-
-      const data = await response.json()
-      setCurrentUser(data.user)
-      setIsLoggedIn(true)
-      setError('')
-      return true
-    } catch (err) {
-      setError(err.message)
-      return false
-    } finally {
-      setLoading(false)
+  useEffect(() => {
+    const savedUser = localStorage.getItem('user');
+    if (savedUser) {
+      setUser(JSON.parse(savedUser));
     }
-  }
+    setLoading(false);
+  }, []);
+
+  const login = (userData) => {
+    setUser(userData);
+    localStorage.setItem('user', JSON.stringify(userData));
+  };
 
   const logout = () => {
-    setIsLoggedIn(false)
-    setCurrentUser(null)
-    setError('')
-  }
-
-  const clearError = () => setError('')
+    setUser(null);
+    localStorage.removeItem('user');
+  };
 
   const value = {
-    isLoggedIn,
-    currentUser,
-    loading,
-    error,
+    user,
     login,
     logout,
-    clearError
-  }
+    loading
+  };
 
-  return (
-    <AuthContext.Provider value={value}>
-      {children}
-    </AuthContext.Provider>
-  )
-}
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+};

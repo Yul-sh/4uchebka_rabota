@@ -1,67 +1,104 @@
-import { useState, useEffect } from 'react'
+import React, { useState, useEffect } from 'react';
+import { useNotification } from '../context/NotificationContext';
+import { useAuth } from '../context/AuthContext';
 
 const Users = () => {
-  const [users, setUsers] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const { showNotification } = useNotification();
+  const { user } = useAuth();
 
   useEffect(() => {
-    fetchUsers()
-  }, [])
+    if (user && user.role_name === 'администратор') {
+      fetchUsers();
+    } else {
+      showNotification('Доступ запрещен. Только для администраторов', 'error');
+      setLoading(false);
+    }
+  }, [user]);
 
   const fetchUsers = async () => {
     try {
-      setLoading(true)
-      setError('')
-      const response = await fetch('http://localhost:8888/api/users')
+      const response = await fetch('http://localhost:8888/api/users');
+      const data = await response.json();
       
-      if (!response.ok) {
-        throw new Error('Ошибка загрузки пользователей')
+      if (data.success) {
+        setUsers(data.data);
+      } else {
+        showNotification(data.message, 'error');
       }
-      
-      const data = await response.json()
-      setUsers(data)
-    } catch (err) {
-      setError(err.message)
+    } catch (error) {
+      showNotification('Ошибка при загрузке пользователей', 'error');
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
+  };
+
+  const formatDate = (dateString) => {
+    return new Date(dateString).toLocaleDateString('ru-RU', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  };
+
+  if (loading) return <div className="loading">Загрузка...</div>;
+
+  if (!user || user.role_name !== 'администратор') {
+    return (
+      <div className="access-denied">
+        <h2>Доступ запрещен</h2>
+        <p>Эта страница доступна только администраторам</p>
+      </div>
+    );
   }
 
-  if (loading) return <div className="loading">Загрузка пользователей...</div>
-  if (error) return <div className="error">Ошибка: {error}</div>
-
   return (
-    <div className="table-container">
-      <h2>Пользователи</h2>
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Фамилия</th>
-            <th>Имя</th>
-            <th>Отчество</th>
-            <th>Телефон</th>
-            <th>Email</th>
-            <th>Роль</th>
-          </tr>
-        </thead>
-        <tbody>
-          {users.map(user => (
-            <tr key={user.user_id}>
-              <td>{user.user_id}</td>
-              <td>{user.surname}</td>
-              <td>{user.name}</td>
-              <td>{user.middle_name || '-'}</td>
-              <td>{user.phone}</td>
-              <td>{user.email}</td>
-              <td>{user.role_name}</td>
+    <div className="users-container">
+      <h2>Управление пользователями</h2>
+      
+      <div className="users-table-container">
+        <table className="users-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Имя</th>
+              <th>Email</th>
+              <th>Телефон</th>
+              <th>Роль</th>
+              <th>Дата регистрации</th>
+              <th>Адрес</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
-}
+          </thead>
+          <tbody>
+            {users.map(userItem => (
+              <tr key={userItem.id}>
+                <td>{userItem.id}</td>
+                <td>{userItem.full_name}</td>
+                <td>{userItem.email}</td>
+                <td>{userItem.phone || 'Не указан'}</td>
+                <td>
+                  <span className={`role-badge role-${userItem.role_id}`}>
+                    {userItem.role_id === 2 ? 'администратор' : 'покупатель'}
+                  </span>
+                </td>
+                <td>{formatDate(userItem.created_at)}</td>
+                <td>{userItem.default_address || 'Не указан'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
 
-export default Users
+      {users.length === 0 && (
+        <div className="empty-list">
+          <p>Пользователи не найдены</p>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default Users;
